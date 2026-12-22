@@ -1,0 +1,29 @@
+# Render Blueprint: one web service that hands out the page and runs the online game.
+# Render dashboard > New > Blueprint > this repository. It then asks for the values marked "sync: false".
+services:
+  - type: web
+    name: chopsticks-3d
+    runtime: node
+    # Free works for trying it out, but falls asleep after 15 quiet minutes and takes a minute to wake up.
+    plan: free
+    # Pick the region closest to your Supabase and Upstash databases: oregon, ohio, virginia, frankfurt or singapore.
+    region: singapore
+    # --include=dev: the build tools are development packages, which npm would otherwise leave out here
+    buildCommand: npm ci --include=dev && npm run build && npm run build:server
+    startCommand: node dist-server/index.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      # Optional. Leave empty for no Google button.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      # Only when the page is hosted elsewhere, on Vercel for example.
+      - key: CLIENT_URL
+        sync: false

@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "baseUrl": "..",
+    "paths": {}
+  },
+  "include": ["./**/*.ts", "../scripts/*.ts"],
+  "exclude": ["../scripts/check-game.ts"]
+}
