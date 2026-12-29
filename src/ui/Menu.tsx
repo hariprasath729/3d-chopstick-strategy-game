@@ -84,6 +84,7 @@ export function Menu({ stage, ...go }: { stage: GameStage } & MenuActions) {
         borderRadius: "50%",
         backgroundColor: "#ef4444",
         flexShrink: 0,
+        transform: "translateY(1px)",
       }}
     />
     server down
