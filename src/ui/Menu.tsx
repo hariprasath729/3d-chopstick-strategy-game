@@ -71,7 +71,7 @@ export function Menu({ stage, ...go }: { stage: GameStage } & MenuActions) {
                 <span className="dot" data-on /> {count.toLocaleString('en')} online
               </span>
             )}
-            {server === 'down' && <span className="menu-count">no server</span>}
+            {server === 'down' && <span className="menu-count">server down</span>}
           </StickButton>
           <StickButton onClick={go.onFriends}>
             Play with friends
