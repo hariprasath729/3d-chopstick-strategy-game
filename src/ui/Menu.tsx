@@ -71,7 +71,25 @@ export function Menu({ stage, ...go }: { stage: GameStage } & MenuActions) {
                 <span className="dot" data-on /> {count.toLocaleString('en')} online
               </span>
             )}
-            {server === 'down' && <span className="menu-count">server down</span>}
+            {server === 'down' && (
+  <span
+    className="menu-count"
+    style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+  >
+    <span
+      aria-hidden="true"
+      style={{
+        width: "8px",
+        height: "8px",
+        borderRadius: "50%",
+        backgroundColor: "#ef4444",
+        flexShrink: 0,
+      }}
+    />
+    server down
+  </span>
+)}
+
           </StickButton>
           <StickButton onClick={go.onFriends}>
             Play with friends
