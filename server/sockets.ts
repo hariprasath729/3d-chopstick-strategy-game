@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
 import { CHAT_LENGTH, CODE_LENGTH, EMOTES, LINES, REPORT_REASONS, VARIANT_BITS, type Hello, type Reply, type ReportReason, type Word } from '../src/online/protocol';
-import { accountBySession } from './accounts';
+import { accountBySession, guestBySession } from './accounts';
 import { readCookie } from './auth';
 import type { Config } from './config';
 import type { Db } from './db';
@@ -65,9 +65,14 @@ export function listen(io: Server, { db, live, rooms, config: { flood, pace } }:
   io.use(async (socket, next) => {
     try {
       const { token } = socket.handshake.auth as { token?: unknown };
-      const account = await accountBySession(db, typeof token === 'string' ? token : readCookie(socket.handshake.headers.cookie));
-      if (!account) return next(new Error('login'));
-      socket.data.uid = account.id;
+      const session = typeof token === 'string' ? token : readCookie(socket.handshake.headers.cookie);
+      const account = await accountBySession(db, session);
+      if (account) socket.data.uid = account.id;
+      else {
+        const guest = await guestBySession(db, session);
+        if (!guest) return next(new Error('login'));
+        socket.data.uid = guest.uid;
+      }
       next();
     } catch (e) {
       console.error('Handshake:', e);

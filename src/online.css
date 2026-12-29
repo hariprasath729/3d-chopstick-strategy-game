@@ -16,6 +16,25 @@
 .avatar svg {
   height: 54%;
 }
+.avatar-default {
+  font-size: calc(var(--face, 44px) * 0.55);
+  line-height: 1;
+}
+.avatar-picker {
+  display: flex;
+  gap: 8px;
+}
+.avatar-choice {
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  --face: 40px;
+}
+.avatar-choice[aria-pressed="true"] {
+  border-color: var(--wood);
+}
 .flag {
   display: inline-block;
   flex: none;
@@ -151,6 +170,18 @@
 .google {
   min-height: 44px;
   color-scheme: light;
+}
+.guest-continue {
+  width: 100%;
+  margin: 4px 0 10px;
+}
+.guest-profile {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.guest-profile .field-title {
+  margin: 0;
 }
 .stick:disabled {
   color: var(--mute);

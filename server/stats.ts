@@ -1,5 +1,5 @@
 import type { EndReason, Player, Rules, Variant } from '../src/game/rules';
-import type { LogEntry, PastMatch, Period, RankRow, Ranking } from '../src/online/protocol';
+import type { LogEntry, PastMatch, Period, PlayerCard, RankRow, Ranking } from '../src/online/protocol';
 import type { Db, Query, Row } from './db';
 
 /** Matches between the same two people that count for the leaderboard, per 24 hours. Stops two accounts trading wins. */
@@ -20,6 +20,7 @@ export function ratingChange(mine: number, theirs: number, score: number, played
 export interface FinishedMatch {
   id: string;
   users: [number, number];
+  players: [PlayerCard, PlayerCard];
   winner: Player | null;
   reason: EndReason;
   friend: boolean;
@@ -47,6 +48,36 @@ export interface Saved {
 /** Stores a result once. Calling it again for the same match changes nothing, so it is safe to retry. */
 export function recordMatch(db: Db, m: FinishedMatch): Promise<Saved> {
   return db.tx(async (query) => {
+    if (m.players.some((p) => p.guest)) {
+      const ended = new Date(m.endedAt).toISOString();
+      const totals: Totals[] = [];
+      for (const seat of [0, 1] as const) {
+        const mine = m.players[seat];
+        const theirs = m.players[1 - seat];
+        const result = m.winner === null ? 'draw' : m.winner === seat ? 'win' : 'loss';
+        const [w, l, d] = ['win', 'loss', 'draw'].map((r) => (r === result ? 1 : 0));
+        if (mine.guest) {
+          const guestId = -m.users[seat];
+          const [temporary] = await query('select id from guest_players where id = $1', [guestId]);
+          const userId = temporary ? null : m.users[seat];
+          const fresh = await query(
+            `insert into guest_matches (guest_id, user_id, match_id, opponent_id, opponent_name, opponent_country, opponent_avatar, result, reason, variant, friend, turns, ended_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict do nothing returning match_id`,
+            [temporary ? guestId : null, userId, m.id, theirs.id, theirs.name, theirs.country, theirs.defaultAvatar ?? 0, result, m.reason, m.rules.variant, m.friend, m.turns, ended],
+          );
+          if (fresh.length && temporary) await query('update guest_players set wins = wins + $2, losses = losses + $3, draws = draws + $4 where id = $1', [guestId, w, l, d]);
+          if (fresh.length && !temporary) await query('update users set wins = wins + $2, losses = losses + $3, draws = draws + $4 where id = $1', [userId, w, l, d]);
+          const [row] = temporary
+            ? await query('select wins, losses, draws from guest_players where id = $1', [guestId])
+            : await query('select wins, losses, draws, streak, rating from users where id = $1', [userId]);
+          totals[seat] = { wins: row?.wins ?? 0, losses: row?.losses ?? 0, draws: row?.draws ?? 0, streak: row?.streak ?? 0, rating: row?.rating ?? 1000, change: 0 };
+        } else {
+          const [row] = await query('select wins, losses, draws, streak, rating from users where id = $1', [m.users[seat]]);
+          totals[seat] = { wins: row?.wins ?? 0, losses: row?.losses ?? 0, draws: row?.draws ?? 0, streak: row?.streak ?? 0, rating: row?.rating ?? 1000, change: 0 };
+        }
+      }
+      return { ranked: false, totals };
+    }
     const [low, high] = [...m.users].sort((a, b) => a - b);
     // always locked in the same order, so two matches ending together cannot block each other
     const before = await query('select id, rating, ranked_wins + ranked_losses + ranked_draws as played from users where id = any($1::int[]) order by id for update', [[low, high]]);
@@ -178,25 +209,51 @@ export async function ranking(db: Db, period: Period, circle: Circle, me: number
 const PAGE = 20;
 export async function history(db: Db, me: number, before: string | null, whoIsOnline: (ids: number[]) => Promise<Set<number>>): Promise<PastMatch[]> {
   const rows = await db.query(
-    `select m.id, m.friend, m.ranked, m.variant, m.reason, m.turns, p.ended_at, p.result, p.change, u.id as uid, u.player_id, u.username, u.country, u.avatar
+    `select m.id, m.friend, m.ranked, m.variant, m.reason, m.turns, p.ended_at, p.result, p.change, u.id as uid, u.player_id, u.username, u.country, u.avatar, u.default_avatar as opponent_default_avatar
      from match_players p
      join matches m on m.id = p.match_id
      join match_players o on o.match_id = p.match_id and o.seat <> p.seat
      join users u on u.id = o.user_id
      where p.user_id = $1 and ($2::timestamptz is null or p.ended_at < $2::timestamptz)
-     order by p.ended_at desc limit ${PAGE}`,
+     union all
+     select g.match_id as id, g.friend, false as ranked, g.variant, g.reason, g.turns, g.ended_at, g.result, 0 as change,
+            null::int as uid, g.opponent_id as player_id, g.opponent_name as username, g.opponent_country as country, null::text as avatar, g.opponent_avatar as opponent_default_avatar
+     from guest_matches g where g.user_id = $1 and ($2::timestamptz is null or g.ended_at < $2::timestamptz)
+     order by ended_at desc limit ${PAGE}`,
     [me, before],
   );
-  const online = await whoIsOnline(rows.map((r) => r.uid));
+  const online = await whoIsOnline(rows.map((r) => r.uid).filter((id): id is number => id !== null));
   return rows.map((r) => ({
     id: r.id,
-    opponent: { id: r.player_id, name: r.username, country: r.country, avatar: r.avatar ? `/api/avatars/${r.avatar}` : null, online: online.has(r.uid) },
+    opponent: { id: r.player_id, name: r.username, country: r.country, avatar: r.avatar ? `/api/avatars/${r.avatar}` : null, defaultAvatar: r.opponent_default_avatar ?? 0, online: r.uid !== null && online.has(r.uid) },
     result: r.result,
     reason: r.reason as EndReason,
     variant: r.variant as Variant,
     friend: r.friend,
     ranked: r.ranked,
     change: r.change,
+    turns: r.turns,
+    endedAt: new Date(r.ended_at).toISOString(),
+  }));
+}
+
+/** History kept only for the lifetime of an unregistered guest. */
+export async function guestHistory(db: Db, guestId: number, before: string | null): Promise<PastMatch[]> {
+  const rows = await db.query(
+    `select match_id as id, friend, variant, reason, turns, ended_at, result, opponent_id, opponent_name, opponent_country, opponent_avatar
+     from guest_matches where guest_id = $1 and ($2::timestamptz is null or ended_at < $2::timestamptz)
+     order by ended_at desc limit ${PAGE}`,
+    [guestId, before],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    opponent: { id: r.opponent_id, name: r.opponent_name, country: r.opponent_country, avatar: null, defaultAvatar: r.opponent_avatar, online: false },
+    result: r.result,
+    reason: r.reason as EndReason,
+    variant: r.variant as Variant,
+    friend: r.friend,
+    ranked: false,
+    change: 0,
     turns: r.turns,
     endedAt: new Date(r.ended_at).toISOString(),
   }));

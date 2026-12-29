@@ -13,7 +13,7 @@ import type { Live } from './live/types';
 import { nameProblem, suggestName } from './names';
 import { channel } from './rooms';
 import { visitor } from './sockets';
-import { history, ranking } from './stats';
+import { guestHistory, history, ranking } from './stats';
 
 /** A problem worth explaining to the player. */
 class Fail extends Error {
@@ -86,6 +86,7 @@ export function api(app: Express, { config, db, live, io, countOnline }: Deps) {
   // our own page has a cookie; pages hosted elsewhere cannot, so they send the token themselves
   const tokenOf = (req: Request) => /^Bearer (\S+)$/.exec(req.get('authorization') ?? '')?.[1] ?? readCookie(req.headers.cookie);
   const known = (req: Request) => accounts.accountBySession(db, tokenOf(req));
+  const guest = (req: Request) => accounts.guestBySession(db, tokenOf(req));
   const me = async (req: Request) => {
     const a = await known(req);
     if (!a) throw new Fail(401, 'login', 'Log in first.');
@@ -119,11 +120,24 @@ export function api(app: Express, { config, db, live, io, countOnline }: Deps) {
 
   /* ---- getting in ---- */
 
+  r.post('/auth/guest', async (req, res) => {
+    const { country } = parse(z.object({ country: Country }), req.body);
+    await limit(`guest:${address(req)}`, 8, 3_600_000);
+    const created = await accounts.createGuest(db, country);
+    if (visitor(req, config.clients) === 'client') return void res.json({ user: created.me, token: created.token });
+    res.cookie(COOKIE, created.token, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 30 * 86_400_000, path: '/' });
+    res.json({ user: created.me });
+  });
+
   r.post('/auth/signup', async (req, res) => {
     const d = parse(SignUp, req.body);
     await limit(`signup:${address(req)}`, 30, 3_600_000);
     const passwordHash = await hashPassword(d.password);
-    const a = await unlessTaken(accounts.createAccount(db, { username: d.username, email: d.email, passwordHash, googleSub: null, country: d.country }));
+    const currentGuest = await guest(req);
+    const create = currentGuest
+      ? accounts.upgradeGuest(db, currentGuest.id, { username: d.username, email: d.email, passwordHash, googleSub: null, country: d.country })
+      : accounts.createAccount(db, { username: d.username, email: d.email, passwordHash, googleSub: null, country: d.country });
+    const a = await unlessTaken(create);
     await logIn(req, res, a, { recovery: await accounts.renewRecovery(db, a.id) });
   });
 
@@ -162,13 +176,17 @@ export function api(app: Express, { config, db, live, io, countOnline }: Deps) {
       await unlessTaken(accounts.linkGoogle(db, current.id, who.sub));
       return void res.json({ user: (await accounts.accountById(db, current.id))!.me });
     }
+    const currentGuest = await guest(req);
+    if (currentGuest && (await accounts.accountByGoogle(db, who.sub))) {
+      throw new Fail(409, 'taken', 'That Google account already belongs to another player. Use the account form to save this guest first.');
+    }
     const player = await accounts.accountByGoogle(db, who.sub);
     if (player) return logIn(req, res, player);
     // never join accounts just because the email matches: nobody has proved the older one owns it
     if (await accounts.accountByLogin(db, who.email)) throw new Fail(409, 'taken', 'You already have an account with this email. Log in with your password, then connect Google from your profile.');
     const ticket = crypto.randomUUID();
     await live.stash(`google:${ticket}`, JSON.stringify(who), 900_000);
-    res.json({ ticket, suggestion: suggestName(who.name || who.email.split('@')[0]) });
+    res.json({ ticket, suggestion: currentGuest?.me.name ?? suggestName(who.name || who.email.split('@')[0]) });
   });
 
   r.post('/auth/google/finish', async (req, res) => {
@@ -176,7 +194,11 @@ export function api(app: Express, { config, db, live, io, countOnline }: Deps) {
     const raw = await live.peek(`google:${d.ticket}`);
     if (!raw) throw new Fail(410, 'expired', 'That took too long. Continue with Google again.');
     const who = JSON.parse(raw) as GoogleIdentity;
-    const a = await unlessTaken(accounts.createAccount(db, { username: d.username, email: who.email, passwordHash: null, googleSub: who.sub, country: d.country }));
+    const currentGuest = await guest(req);
+    const create = currentGuest
+      ? accounts.upgradeGuest(db, currentGuest.id, { username: d.username, email: who.email, passwordHash: null, googleSub: who.sub, country: d.country })
+      : accounts.createAccount(db, { username: d.username, email: who.email, passwordHash: null, googleSub: who.sub, country: d.country });
+    const a = await unlessTaken(create);
     await live.take(`google:${d.ticket}`);
     if (who.picture) await accounts.copyGooglePicture(db, a.id, who.picture).catch((e) => console.error('Google picture:', (e as Error).message));
     await logIn(req, res, (await accounts.accountById(db, a.id))!);
@@ -185,20 +207,34 @@ export function api(app: Express, { config, db, live, io, countOnline }: Deps) {
   r.post('/auth/logout', async (req, res) => {
     const token = tokenOf(req);
     const a = await accounts.accountBySession(db, token);
+    const g = a ? null : await accounts.guestBySession(db, token);
     if (token) await accounts.closeSession(db, token);
     if (a) io.in(channel(a.id)).disconnectSockets(true);
+    if (g) io.in(channel(g.uid)).disconnectSockets(true);
     res.clearCookie(COOKIE, { path: '/' }).json({ ok: true });
   });
 
   /* ---- your account ---- */
 
   r.get('/me', async (req, res) => {
-    res.json({ user: (await known(req))?.me ?? null } satisfies { user: Me | null });
+    const a = await known(req);
+    res.json({ user: a?.me ?? (await guest(req))?.me ?? null } satisfies { user: Me | null });
   });
 
   r.patch('/me', async (req, res) => {
+    const d = parse(z.object({ username: Username.optional(), country: Country.optional(), openRequests: z.boolean().optional(), defaultAvatar: z.int().min(0).max(5).optional() }), req.body);
+    const g = await guest(req);
+    if (g) {
+      if (d.country || d.openRequests !== undefined) throw new Fail(400, 'invalid', 'Guest settings only support a display name and default avatar.');
+      if (d.username && d.username !== g.me.name) await limit(`guest-rename:${g.id}`, 10, 86_400_000);
+      try {
+        return void res.json({ user: await accounts.updateGuest(db, g.id, { username: d.username, defaultAvatar: d.defaultAvatar }) });
+      } catch (e) {
+        if (['guest_players_username_key', 'users_username_key'].includes(clash(e) ?? '')) throw new Fail(409, 'taken', 'Somebody already has that name.', 'username');
+        throw e;
+      }
+    }
     const a = await me(req);
-    const d = parse(z.object({ username: Username.optional(), country: Country.optional(), openRequests: z.boolean().optional() }), req.body);
     if (d.username && d.username !== a.me.name) await limit(`rename:${a.id}`, 3, 86_400_000);
     res.json({ user: (await unlessTaken(accounts.updateAccount(db, a.id, d))).me });
   });
@@ -230,8 +266,10 @@ export function api(app: Express, { config, db, live, io, countOnline }: Deps) {
   });
 
   r.get('/me/history', async (req, res) => {
-    const a = await me(req);
     const { before } = parse(z.object({ before: z.iso.datetime().optional() }), req.query);
+    const g = await guest(req);
+    if (g) return void res.json({ matches: await guestHistory(db, g.id, before ?? null) });
+    const a = await me(req);
     res.json({ matches: await history(db, a.id, before ?? null, whoIsOnline) });
   });
 

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { Server } from 'socket.io';
-import { forgetOldSessions } from './accounts';
+import { cleanExpiredGuests, forgetOldSessions } from './accounts';
 import type { Config } from './config';
 import { openDb } from './db';
 import { api } from './http';
@@ -55,7 +55,11 @@ export async function start(config: Config) {
   // with nobody connected these two do nothing, so an idle server costs no Redis commands
   void every(config.pace.beat, 'Heartbeat', () => sockets.anybody() && sockets.beat());
   void every(config.pace.rescue, 'Rescue', () => sockets.anybody() && rooms.rescue());
-  void every(3_600_000, 'Clean-up', () => Promise.all([forgetOldSessions(db), live.tidy(Date.now())]));
+  void every(3_600_000, 'Clean-up', () => Promise.all([
+    forgetOldSessions(db),
+    cleanExpiredGuests(db, async (uid) => (await live.isHere(uid, Date.now())) || (await live.roomOf(uid)) !== null),
+    live.tidy(Date.now()),
+  ]));
   // finish what a previous server may have left behind
   void rooms.rescue().catch((e) => console.error('Rescue:', e));
 

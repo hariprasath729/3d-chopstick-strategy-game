@@ -10,6 +10,10 @@ export interface PlayerCard {
   country: string;
   /** Path of the picture, or null for the drawn initial. */
   avatar: string | null;
+  /** One of the built-in avatars. Used before an uploaded picture is chosen. */
+  defaultAvatar?: number;
+  /** Temporary players never affect ratings or leaderboard totals. */
+  guest?: boolean;
   /** Colour of this player's hands on the table. */
   tone: number;
   wins: number;
@@ -172,7 +176,7 @@ export interface Ranking {
 }
 export interface PastMatch {
   id: string;
-  opponent: { id: string; name: string; country: string; avatar: string | null; online: boolean };
+  opponent: { id: string; name: string; country: string; avatar: string | null; defaultAvatar?: number; online: boolean };
   result: 'win' | 'loss' | 'draw';
   reason: EndReason;
   variant: Variant;

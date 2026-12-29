@@ -334,6 +334,10 @@ class Online implements Link {
   /* ---- friends ---- */
 
   async loadFriends() {
+    if (this.state.me?.guest) {
+      this.set({ friends: null });
+      return;
+    }
     const friends = await api<FriendList>('GET', '/friends').catch(() => null);
     if (friends) this.set({ friends });
   }

@@ -51,6 +51,7 @@ export default function App() {
   const [localMode, setLocalMode] = useState<LocalConfig['mode']>('duel');
   const [playingOnline, setPlayingOnline] = useState(false);
   const [after, setAfter] = useState<Members>('profile');
+  const [savingGuest, setSavingGuest] = useState(false);
   const [invite, setInvite] = useState(takeInvite);
   const [hidden, setHidden] = useState(document.hidden);
   const prefs = useStore(settings);
@@ -136,6 +137,7 @@ export default function App() {
     async (to: Members) => {
       if (!(await online.check())) return open('noserver');
       if (!online.get().me) {
+        setSavingGuest(false);
         setAfter(to);
         return goTo('account');
       }
@@ -147,8 +149,11 @@ export default function App() {
 
   // just logged in: carry on to wherever they were going
   useEffect(() => {
-    if (screen === 'account' && me) void enter(after);
-  }, [screen, me, after, enter]);
+    if (screen === 'account' && me && (!me.guest || !savingGuest)) {
+      setSavingGuest(false);
+      void enter(after);
+    }
+  }, [screen, me, after, enter, savingGuest]);
 
   useEffect(() => {
     if (stage && invite) void enter('friends');
@@ -232,7 +237,7 @@ export default function App() {
         )}
         {stage && screen === 'friends' && <Friends stage={stage} invite={invite} onBack={leaveRoom} />}
         {stage && screen === 'leaderboard' && <Leaderboard onBack={() => goTo('menu')} />}
-        {stage && screen === 'profile' && <Profile onBack={() => goTo('menu')} />}
+        {stage && screen === 'profile' && <Profile onBack={() => goTo('menu')} onUpgrade={() => { setSavingGuest(true); setAfter('profile'); goTo('account'); }} />}
         {stage && screen === 'game' && (
           <Game
             stage={stage}

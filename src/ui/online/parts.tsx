@@ -52,15 +52,23 @@ export const Flag = ({ code }: { code: string }) => <img className="flag" src={f
 
 /* ---- people ---- */
 
-export function Avatar({ of, className }: { of: { name: string; avatar: string | null }; className?: string }) {
+export function Avatar({ of, className }: { of: { name: string; avatar: string | null; defaultAvatar?: number }; className?: string }) {
   const [broken, setBroken] = useState(false);
   if (of.avatar && !broken) return <img className={cn('avatar', className)} src={fromServer(of.avatar)} alt="" onError={() => setBroken(true)} />;
+  if (typeof of.defaultAvatar === 'number' && AVATARS[of.defaultAvatar])
+    return (
+      <span className={cn('avatar', 'avatar-default', className)} aria-hidden="true">
+        {AVATARS[of.defaultAvatar]}
+      </span>
+    );
   return (
     <span className={cn('avatar', className)} aria-hidden="true">
       <StickText text={/[a-z0-9]/i.exec(of.name)?.[0] ?? 'X'} hidden />
     </span>
   );
 }
+
+export const AVATARS = ['🪵', '🦊', '🐼', '🐸', '🐙', '🦉'] as const;
 
 export const OnlineDot = ({ on }: { on: boolean }) => <span className="dot" data-on={on || undefined} role="img" aria-label={on ? 'Online' : 'Offline'} title={on ? 'Online' : 'Offline'} />;
 

@@ -31,7 +31,7 @@ function RulesForm({ value, onChange }: { value: Rules; onChange(r: Rules): void
 
 function Door({ invite, onBack }: { invite: string | null; onBack(): void }) {
   const s = useStore(setup);
-  const { friends } = useOnline();
+  const { friends, me } = useOnline();
   const [chosen, setTab] = useState<'mine' | 'create' | 'join' | null>(invite ? 'join' : null);
   // people with friends start with them, everybody else with a room code
   const tab = chosen ?? (friends && friends.friends.length + friends.incoming.length ? 'mine' : 'create');
@@ -59,7 +59,7 @@ function Door({ invite, onBack }: { invite: string | null; onBack(): void }) {
         value={tab}
         onChange={(t) => setTab(t)}
         options={[
-          { id: 'mine', name: 'Friends' },
+          ...(!me?.guest ? [{ id: 'mine' as const, name: 'Friends' }] : []),
           { id: 'create', name: 'Create room' },
           { id: 'join', name: 'Join room' },
         ]}

@@ -83,11 +83,9 @@ export function Talk({ onClose }: { onClose(): void }) {
         <button type="button" className="text-button" onClick={() => online.mute(muted ? null : them.id)}>
           {muted ? `Hear ${them.name} again` : `Mute ${them.name}`}
         </button>
-        <button type="button" className="text-button" aria-expanded={reporting} onClick={() => setReporting(!reporting)}>
-          Report
-        </button>
+        {!o.me?.guest && !them.guest && <button type="button" className="text-button" aria-expanded={reporting} onClick={() => setReporting(!reporting)}>Report</button>}
       </div>
-      {reporting && (
+      {reporting && !o.me?.guest && !them.guest && (
         <div className="talk-lines">
           {(Object.keys(REPORT_REASONS) as ReportReason[]).map((r) => (
             <Button

@@ -112,7 +112,7 @@ export function Menu({ stage, ...go }: { stage: GameStage } & MenuActions) {
                   {me.name} <OnlineDot on={link === 'live'} />
                 </span>
                 <span className="menu-me-line">
-                  Rating {me.rating.toLocaleString('en')}, level {levelOf(me)}, {me.wins} {me.wins === 1 ? 'win' : 'wins'}, {me.losses} {me.losses === 1 ? 'loss' : 'losses'}
+                  {me.guest ? `Guest · ${me.wins + me.losses + me.draws} matches` : `Rating ${me.rating.toLocaleString('en')}, level ${levelOf(me)}, ${me.wins} ${me.wins === 1 ? 'win' : 'wins'}, ${me.losses} ${me.losses === 1 ? 'loss' : 'losses'}`}
                 </span>
               </span>
               <span className="sr-only">My profile</span>

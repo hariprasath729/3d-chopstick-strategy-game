@@ -161,7 +161,7 @@ export class Rooms {
     const [a, b] = r.seats.map((s) => s!.uid);
     try {
       const result = await recordMatch(this.db, {
-        id: g.id, users: [a, b], winner: g.over!.winner, reason: g.over!.reason, friend: r.friend, rules: r.rules,
+        id: g.id, users: [a, b], players: [r.seats[0]!.card, r.seats[1]!.card], winner: g.over!.winner, reason: g.over!.reason, friend: r.friend, rules: r.rules,
         turns: g.turns, log: g.log, startedAt: g.startedAt, endedAt: g.endedAt,
       });
       await Promise.all([this.live.stash(`last:${a}`, String(b), 600_000), this.live.stash(`last:${b}`, String(a), 600_000)]);
@@ -378,6 +378,7 @@ export class Rooms {
     const c = await this.current(uid);
     const mate = c?.r.seats[other(c.p)];
     if (!mate) throw new Refusal('opponent_left');
+    if (c.r.seats.some((s) => s?.card.guest)) throw new Refusal('bad_request');
     if ((await this.live.hit(`report:${uid}`, 86_400_000)) > 20) throw new Refusal('slow_down');
     const chat = (await this.live.list(`chat:${c.r.id}`)).map((line) => JSON.parse(line));
     await this.db.query('insert into reports (reporter_id, reported_id, match_id, reason, chat) values ($1, $2, $3, $4, $5)', [uid, mate.uid, c.r.game?.id ?? null, reason, chat.length ? JSON.stringify(chat) : null]);

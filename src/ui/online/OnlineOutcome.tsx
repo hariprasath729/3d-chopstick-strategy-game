@@ -29,7 +29,7 @@ function reasonText(reason: EndReason, won: boolean, them: string, rounds: numbe
 
 /** Victory and defeat in an online match, and what to do next. */
 export function OnlineOutcome({ room, result, onNext, onMenu }: { room: RoomView; result: Result; onNext(): void; onMenu(): void }) {
-  const { link } = useOnline();
+  const { link, me } = useOnline();
   const focus = useFirstFocus();
   const [problem, setProblem] = useState('');
   const [you, them] = [room.seats[0], room.seats[1]!];
@@ -41,7 +41,10 @@ export function OnlineOutcome({ room, result, onNext, onMenu }: { room: RoomView
   const { name, id } = them.card;
   const known = online.relation(id);
 
-  const counts = room.friend
+  const guestMatch = Boolean(you.card.guest || them.card.guest);
+  const counts = guestMatch
+    ? 'Guest matches do not change ratings.'
+    : room.friend
     ? 'Friend matches don’t change your rating.'
     : over.ranked === null
       ? ''
@@ -88,7 +91,7 @@ export function OnlineOutcome({ room, result, onNext, onMenu }: { room: RoomView
         )}
         <StickButton onClick={onMenu}>Main menu</StickButton>
       </div>
-      {known !== 'friend' && (
+      {!me?.guest && !them.card.guest && known !== 'friend' && (
         <button type="button" className="text-button outcome-friend" disabled={known === 'asked'} onClick={() => online.askFriend(name).catch((e: Error) => setProblem(e.message))}>
           {known === 'asked' ? 'Friend request sent' : known === 'asks' ? `Accept ${possessive(name)} friend request` : `Add ${name} as a friend`}
         </button>

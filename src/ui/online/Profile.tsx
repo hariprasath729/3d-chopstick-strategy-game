@@ -5,7 +5,7 @@ import { online, useOnline } from '../../online/online';
 import { levelOf, winRate, type Me, type PastMatch, type Ranking } from '../../online/protocol';
 import { Button, Switch } from '../controls';
 import { GoogleButton, RecoveryCode } from './Account';
-import { Avatar, CountrySelect, Field, Flag, OnlineDot, Panel, copy, countryName } from './parts';
+import { AVATARS, Avatar, CountrySelect, Field, Flag, OnlineDot, Panel, copy, countryName } from './parts';
 
 /** Crops to a square in the browser, so a 10 MB photo never has to be uploaded. */
 async function shrink(file: File): Promise<Blob> {
@@ -103,7 +103,7 @@ function NameForm({ me, onDone }: { me: Me; onDone(): void }) {
   );
 }
 
-export function Profile({ onBack }: { onBack(): void }) {
+export function Profile({ onBack, onUpgrade }: { onBack(): void; onUpgrade(): void }) {
   const { me, link } = useOnline();
   const [past, setPast] = useState<PastMatch[] | null>(null);
   const [more, setMore] = useState(false);
@@ -154,7 +154,7 @@ export function Profile({ onBack }: { onBack(): void }) {
   };
   const rate = winRate(me.wins, me.losses);
   const stats: [string, string | number][] = [
-    ['Rating', me.rating.toLocaleString('en')],
+    ...(!me.guest ? [['Rating', me.rating.toLocaleString('en')] as [string, string]] : []),
     ['Matches', me.wins + me.losses + me.draws],
     ['Wins', me.wins],
     ['Losses', me.losses],
@@ -173,7 +173,7 @@ export function Profile({ onBack }: { onBack(): void }) {
               <Flag code={me.country} /> {countryName(me.country)} <OnlineDot on={link === 'live'} /> {link === 'live' ? 'Online' : 'Offline'}
             </p>
             <p className="who-line">
-              Level {levelOf(me)}, joined {joined.format(new Date(me.since))}
+              {me.guest ? 'Guest player' : `Level ${levelOf(me)}, joined ${joined.format(new Date(me.since))}`}
             </p>
             <p className="who-line">
               Player ID <strong className="me-id">{me.id}</strong>
@@ -193,10 +193,8 @@ export function Profile({ onBack }: { onBack(): void }) {
           </div>
         </section>
         <div className="me-buttons">
-          <input ref={file} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-          <Button className="quiet-button" onClick={() => file.current?.click()}>
-            Change picture
-          </Button>
+          {!me.guest && <input ref={file} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />}
+          {!me.guest && <Button className="quiet-button" onClick={() => file.current?.click()}>Change picture</Button>}
           {me.avatar && (
             <Button className="quiet-button" onClick={() => void attempt(() => api('DELETE', '/me/picture'))}>
               Remove picture
@@ -209,6 +207,26 @@ export function Profile({ onBack }: { onBack(): void }) {
           )}
         </div>
         {renaming && <NameForm me={me} onDone={() => setRenaming(false)} />}
+        {me.guest && (
+          <section className="guest-profile">
+            <h2 className="field-title">Default avatar</h2>
+            <div className="avatar-picker" role="group" aria-label="Choose a default avatar">
+              {AVATARS.map((_, avatar) => (
+                <Button
+                  key={avatar}
+                  className="avatar-choice"
+                  aria-label={`Default avatar ${avatar + 1}`}
+                  aria-pressed={me.defaultAvatar === avatar}
+                  onClick={() => void attempt(() => api('PATCH', '/me', { defaultAvatar: avatar }))}
+                >
+                  <Avatar of={{ name: me.name, avatar: null, defaultAvatar: avatar }} />
+                </Button>
+              ))}
+            </div>
+            <p className="row-hint">Guest match history is temporary until you save your progress.</p>
+            <Button className="quiet-button" onClick={onUpgrade}>Create Account / Save My Progress</Button>
+          </section>
+        )}
         {problem && (
           <p className="form-problem" role="alert">
             {problem}
@@ -226,11 +244,7 @@ export function Profile({ onBack }: { onBack(): void }) {
 
         <section>
           <h2 className="field-title">Leaderboard</h2>
-          <p>
-            {places[0] === null
-              ? 'Finish a match from Play online to get a rank.'
-              : `${ordinal(places[0])} in the world${places[1] ? ` and ${ordinal(places[1])} in ${countryName(me.country)}` : ''}, with ${me.ranked.wins} ranked ${me.ranked.wins === 1 ? 'win' : 'wins'}. Best streak ${me.ranked.best}.`}
-          </p>
+          <p>{me.guest ? 'Guest matches do not affect ratings or leaderboard stats.' : places[0] === null ? 'Finish a match from Play online to get a rank.' : `${ordinal(places[0])} in the world${places[1] ? ` and ${ordinal(places[1])} in ${countryName(me.country)}` : ''}, with ${me.ranked.wins} ranked ${me.ranked.wins === 1 ? 'win' : 'wins'}. Best streak ${me.ranked.best}.`}</p>
         </section>
 
         <section>
@@ -258,11 +272,11 @@ export function Profile({ onBack }: { onBack(): void }) {
         <section className="account-settings">
           <h2 className="field-title">Account</h2>
           {me.email && <p className="row-hint">{me.email}</p>}
-          <div className="field">
+          {!me.guest && <div className="field">
             <label htmlFor="home">Country</label>
             <CountrySelect id="home" value={me.country} onChange={(c) => void attempt(() => api('PATCH', '/me', { country: c }))} />
-          </div>
-          <Switch label="Friend requests" hint="Off, only you can add people." checked={me.openRequests} onChange={(openRequests) => void attempt(() => api('PATCH', '/me', { openRequests }))} />
+          </div>}
+          {!me.guest && <Switch label="Friend requests" hint="Off, only you can add people." checked={me.openRequests} onChange={(openRequests) => void attempt(() => api('PATCH', '/me', { openRequests }))} />}
           {me.hasPassword && <Recovery />}
           {me.hasGoogle ? <p className="row-hint">Google is connected.</p> : <GoogleButton onCredential={(credential) => void attempt(() => api('POST', '/auth/google', { credential }))} />}
           <Button className="quiet-button" onClick={() => void online.logOut().then(onBack)}>

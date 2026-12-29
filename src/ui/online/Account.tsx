@@ -76,6 +76,7 @@ interface Answer {
 const SEND: Record<Mode, string> = { signup: 'Create account', google: 'Create account', login: 'Log in', recover: 'Set new password' };
 
 export function Account({ why, onBack }: { why: string; onBack(): void }) {
+  const { me } = useOnline();
   const [mode, setMode] = useState<Mode>('signup');
   const [ticket, setTicket] = useState('');
   const [form, setForm] = useState({ username: '', email: '', login: '', password: '', code: '' });
@@ -84,6 +85,12 @@ export function Account({ why, onBack }: { why: string; onBack(): void }) {
   const [busy, setBusy] = useState(false);
   /** Logged in, but the recovery code still has to be seen. */
   const [fresh, setFresh] = useState<{ user: Me; recovery: string } | null>(null);
+
+  useEffect(() => {
+    if (!me?.guest) return;
+    setForm((f) => ({ ...f, username: me.name }));
+    setCountry(me.country);
+  }, [me?.guest, me?.name, me?.country]);
 
   const go = (m: Mode) => {
     setMode(m);
@@ -142,7 +149,9 @@ export function Account({ why, onBack }: { why: string; onBack(): void }) {
     <Field label={label} name={name} value={form[name]} required error={problem?.field === name ? problem.text : undefined} onChange={(e) => setForm({ ...form, [name]: e.target.value })} {...rest} />
   );
   const newcomer = mode === 'signup' || mode === 'google';
-  const lead = { signup: why, login: why, recover: 'Type the code you got when you signed up, and pick a new password.', google: 'Google knows you. Now pick the name other players will see.' }[mode];
+  const lead = me?.guest && mode === 'signup'
+    ? 'Create an account to save this guest name, match history and stats.'
+    : { signup: why, login: why, recover: 'Type the code you got when you signed up, and pick a new password.', google: 'Google knows you. Now pick the name other players will see.' }[mode];
 
   return (
     <Panel title="YOUR SEAT" label="Your account" onBack={mode === 'recover' ? () => go('login') : onBack}>
@@ -162,6 +171,17 @@ export function Account({ why, onBack }: { why: string; onBack(): void }) {
       <form className="panel-form" onSubmit={submit}>
         <div className="panel-scroll">
           <p>{lead}</p>
+          {!me && (
+            <StickButton
+              type="button"
+              wood
+              className="guest-continue"
+              disabled={busy}
+              onClick={() => void attempt(() => api('POST', '/auth/guest', { country }))}
+            >
+              {busy ? 'One moment' : 'Continue as Guest'}
+            </StickButton>
+          )}
           {(mode === 'signup' || mode === 'login') && <GoogleButton onCredential={(credential) => void attempt(() => api('POST', '/auth/google', { credential }))} />}
           {newcomer && field('username', 'Username', { hint: '3 to 16 letters, numbers or underscores', maxLength: 16, autoComplete: 'username', autoCapitalize: 'none' })}
           {mode === 'signup' && field('email', 'Email', { type: 'email', autoComplete: 'email' })}
